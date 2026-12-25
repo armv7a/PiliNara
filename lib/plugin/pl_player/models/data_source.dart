@@ -12,7 +12,10 @@ sealed class DataSource {
 }
 
 class NetworkSource extends DataSource {
+  final bool isAppStream;
+
   NetworkSource({
+    this.isAppStream = false,
     required super.videoSource,
     required super.audioSource,
   });

@@ -1234,7 +1234,7 @@ class HeaderControlState extends State<HeaderControl>
   /// 选择音质
   void showSetAudioQa() {
     final AudioQuality currentAudioQa = videoDetailCtr.currentAudioQa!;
-    final List<AudioItem> audio = videoInfo.dash!.audio!;
+    final List<AudioItem> audio = videoDetailCtr.currentAudioTracks!;
     showBottomSheet(
       (context, setState) {
         final theme = Theme.of(context);

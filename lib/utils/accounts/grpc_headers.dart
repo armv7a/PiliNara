@@ -10,8 +10,6 @@ import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/utils.dart';
 
 abstract final class GrpcHeaders {
-  static const _build = 2001100;
-  static const _versionName = '2.0.1';
   static const _biliChannel = 'master';
   static const _mobiApp = 'android_hd';
   static const _device = 'android';
@@ -22,7 +20,6 @@ abstract final class GrpcHeaders {
   static final Map<String, String> _base = {
     'grpc-encoding': 'gzip',
     'gzip-accept-encoding': 'gzip,identity',
-    'user-agent': Constants.userAgent,
     'x-bili-gaia-vtoken': '',
     'x-bili-aurora-zone': '',
     'x-bili-trace-id': _traceId,
@@ -41,41 +38,46 @@ abstract final class GrpcHeaders {
     'x-bili-exps-bin': '',
   };
 
-  static String get fawkes => base64Encode(
+  static String get fawkes => _fawkes(_mobiApp);
+
+  static String _fawkes(String mobiApp) => base64Encode(
     FawkesReq(
-      appkey: _mobiApp,
+      appkey: mobiApp,
       env: 'prod',
       sessionId: _sessionId,
     ).writeToBuffer(),
   );
 
-  static Map<String, String> newHeaders(Account account) {
+  static Map<String, String> newHeaders(Account account, {bool mobile = false}) {
+    final mobiApp = mobile ? 'android' : _mobiApp;
+    final build = mobile ? 8430300 : 2001100;
     return {
       ..._base,
+      'user-agent': mobile ? Constants.userAgentApp : Constants.userAgent,
       if (account.accessKey != null)
         'authorization': 'identify_v1 ${account.accessKey}',
       'buvid': account.buvid,
-      'x-bili-fawkes-req-bin': fawkes,
+      'x-bili-fawkes-req-bin': _fawkes(mobiApp),
       'x-bili-device-bin': base64Encode(
         Device(
-          appId: 5,
-          build: _build,
+          appId: mobile ? 1 : 5,
+          build: build,
           buvid: account.buvid,
-          mobiApp: _mobiApp,
+          mobiApp: mobiApp,
           platform: _device,
           channel: _biliChannel,
           brand: _device,
           model: _device,
           osver: '15',
-          versionName: _versionName,
+          versionName: mobile ? '8.43.0' : '2.0.1',
         ).writeToBuffer(),
       ),
       'x-bili-metadata-bin': base64Encode(
         Metadata(
           accessKey: account.accessKey,
-          mobiApp: _mobiApp,
+          mobiApp: mobiApp,
           device: _device,
-          build: _build,
+          build: build,
           channel: _biliChannel,
           buvid: account.buvid,
           platform: _device,

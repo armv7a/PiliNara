@@ -13,6 +13,7 @@ import 'package:PiliPlus/grpc/bilibili/app/listener/v1.pbenum.dart'
 import 'package:PiliPlus/grpc/bilibili/community/service/dm/v1.pb.dart'
     show DanmakuElem;
 import 'package:PiliPlus/grpc/dm.dart';
+import 'package:PiliPlus/grpc/player.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/init.dart';
@@ -995,11 +996,11 @@ class VideoDetailController extends GetxController
   }
 
   /// 更新画质、音质
-  void updatePlayer() {
+  void updatePlayer({bool autoplay = true}) {
     final currentVideoQa = this.currentVideoQa.value;
     if (currentVideoQa == null) return;
     if (!_ownsPlayback) return;
-    _autoPlay.value = true;
+    _autoPlay.value = autoplay;
     if (plPlayerController.isCurrentVideoSource(bvid: bvid, cid: cid.value)) {
       playedTime = plPlayerController.videoPlayerController?.state.position;
     }
@@ -1008,18 +1009,27 @@ class VideoDetailController extends GetxController
       ..buffered.value = 0;
 
     firstVideo = findVideoByQa(currentVideoQa.code, setCodecs: true);
-    videoUrl = VideoUtils.getCdnUrl(firstVideo.playUrls);
-
-    /// 根据currentAudioQa 重新设置audioUrl
-    if (currentAudioQa != null) {
-      final firstAudio = data.dash!.audio!.firstWhere(
-        (i) => i.id == currentAudioQa!.code,
-        orElse: () => data.dash!.audio!.first,
-      );
-      audioUrl = VideoUtils.getCdnUrl(firstAudio.playUrls, isAudio: true);
-    }
-
+    _selectDashUrls();
     playerInit();
+  }
+
+  List<AudioItem>? get currentAudioTracks =>
+      firstVideo.appAudio ?? data.dash?.audio;
+
+  void _selectDashUrls() {
+    videoUrl = VideoUtils.getCdnUrl(firstVideo.playUrls);
+    final tracks = currentAudioTracks;
+    if (tracks == null || tracks.isEmpty) {
+      currentAudioQa = null;
+      audioUrl = '';
+      return;
+    }
+    final audio = VideoUtils.findTargetAudio(
+      tracks,
+      plPlayerController.cacheAudioQa,
+    );
+    audioUrl = VideoUtils.getCdnUrl(audio.playUrls, isAudio: true);
+    currentAudioQa = AudioQuality.fromCode(audio.id);
   }
 
   Future<void>? initPlayerIfNeeded(bool autoFullScreenFlag) {
@@ -1071,6 +1081,7 @@ class VideoDetailController extends GetxController
           : NetworkSource(
               videoSource: videoUrl!,
               audioSource: audioUrl,
+              isAppStream: firstVideo.appAudio != null,
             ),
       seekTo: seek,
       playbackResume: _playbackResume,
@@ -1263,6 +1274,15 @@ class VideoDetailController extends GetxController
 
     if (!isCurrent()) return;
     final playInfoFuture = _getPlayInfo();
+    final trialFuture = Accounts.video == Accounts.main && Accounts.isMainVip
+        ? null
+        : PlayerGrpc.trialQuality(
+            aid: aid,
+            bvid: requestedBvid,
+            cid: requestedCid,
+            epId: epId,
+            seasonId: seasonId,
+          );
     final result = await _getVideoUrl(VideoQuality.hdrVivid.code);
     if (!isCurrent()) return;
 
@@ -1278,6 +1298,11 @@ class VideoDetailController extends GetxController
       data = response;
       if (data.dash != null) await _supplementVideoQualities(response);
       if (!isCurrent()) return;
+      if (trialFuture != null && response.dash != null) {
+        final trial = await trialFuture;
+        if (!isCurrent()) return;
+        if (trial != null) PlayerGrpc.mergeTrialQualities(response, trial);
+      }
 
       languages.value = data.language?.items;
       currLang.value = data.curLanguage;
@@ -1401,20 +1426,7 @@ class VideoDetailController extends GetxController
       currentDecodeFormats = targetDecode;
       currentVideoQa.value = VideoQuality.fromCode(targetQuality);
       _setVideoHeight();
-      videoUrl = VideoUtils.getCdnUrl(firstVideo.playUrls);
-
-      AudioItem? firstAudio;
-      final audioList = dash.audio;
-      if (audioList != null && audioList.isNotEmpty) {
-        firstAudio = VideoUtils.findTargetAudio(
-          audioList,
-          plPlayerController.cacheAudioQa,
-        );
-        audioUrl = VideoUtils.getCdnUrl(firstAudio.playUrls, isAudio: true);
-        currentAudioQa = AudioQuality.fromCode(firstAudio.id);
-      } else {
-        audioUrl = '';
-      }
+      _selectDashUrls();
       if (reinitializePlayer) {
         await initPlayerIfNeeded(autoFullScreenFlag);
       } else {
@@ -2307,7 +2319,9 @@ class VideoDetailController extends GetxController
       from: from,
       heroTag: _autoPlay.value ? heroTag : null,
       start: playedTime,
-      audioUrl: audioUrl,
+      audioUrl: audioUrl != null && firstVideo.appAudio == null
+          ? audioUrl
+          : null,
       extraId: extraId,
     );
   }

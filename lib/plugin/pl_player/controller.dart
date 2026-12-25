@@ -5,6 +5,7 @@ import 'dart:math' show max, min;
 import 'dart:ui' as ui;
 
 import 'package:PiliPlus/common/assets.dart';
+import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -1292,7 +1293,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       player.setProperty('force-window', 'no');
     }
 
-    player.setMediaHeader(userAgent: BrowserUa.pc, referer: HttpString.baseUrl);
+    player.setMediaHeader(userAgent: BrowserUa.pc);
 
     _startListeners(player);
 
@@ -1333,6 +1334,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     final Map<String, String> extras = {
+      if (dataSource is NetworkSource)
+        if (dataSource.isAppStream)
+          'user-agent': Constants.userAgentApp
+        else
+          'referrer': HttpString.baseUrl,
       if (dataSource is FileSource)
         'cache': 'no'
       else if (isLive)

@@ -1,12 +1,14 @@
 // edit from package:dio_cookie_manager
 import 'dart:io';
 
+import 'package:PiliPlus/grpc/url.dart';
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/models/common/account_type.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/accounts/api_type.dart';
+import 'package:PiliPlus/utils/accounts/grpc_headers.dart';
 import 'package:PiliPlus/utils/app_sign.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -58,7 +60,11 @@ class AccountManager extends Interceptor {
     final isApp = path.startsWith(HttpString.appBaseUrl);
 
     if (isApp && options.responseType == ResponseType.bytes) {
-      options.headers.addAll(account.grpcHeaders);
+      options.headers.addAll(
+        path == '${HttpString.appBaseUrl}${GrpcUrl.playViewUnite}'
+            ? GrpcHeaders.newHeaders(account, mobile: true)
+            : account.grpcHeaders,
+      );
       return handler.next(options);
     }
 
@@ -162,6 +168,7 @@ class AccountManager extends Interceptor {
 
   static void toast(DioException err) {
     const skipShow = [
+      GrpcUrl.playViewUnite,
       'heartbeat',
       'history/report',
       'roomEntryAction',

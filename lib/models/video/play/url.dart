@@ -303,6 +303,8 @@ abstract class BaseItem {
 class VideoItem extends BaseItem {
   late VideoQuality quality;
 
+  final List<AudioItem>? appAudio;
+
   VideoItem({
     required super.id,
     super.baseUrl,
@@ -318,20 +320,22 @@ class VideoItem extends BaseItem {
     super.segmentBase,
     super.codecid,
     required this.quality,
+    this.appAudio,
   });
 
   VideoItem.fromJson(Map<String, dynamic> json, List<FormatItem>? formats)
-    : super.fromJson(json) {
+    : appAudio = null,
+      super.fromJson(json) {
     quality = VideoQuality.fromFormat(json['id'], formats);
   }
 }
 
 class AudioItem extends BaseItem {
-  late String quality;
+  String get quality => AudioQuality.fromCode(id).desc;
 
-  AudioItem.fromJson(Map<String, dynamic> json) : super.fromJson(json) {
-    quality = AudioQuality.fromCode(json['id']).desc;
-  }
+  AudioItem({required super.id, required super.baseUrl, super.backupUrl});
+
+  AudioItem.fromJson(super.json) : super.fromJson();
 }
 
 extension BaseItemExt<T extends BaseItem> on List<T> {
