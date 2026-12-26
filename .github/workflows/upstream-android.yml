@@ -1,0 +1,190 @@
+name: Upstream Android release
+
+on:
+  schedule:
+    - cron: '17 20 * * *'  # 04:17 Asia/Shanghai
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-android-release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: Starfallan/PiliNara
+  BASE_VERSION_CODE: '6347'
+
+jobs:
+  check:
+    if: github.repository == 'armv7a/PiliNara' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.latest.outputs.tag }}
+      sha: ${{ steps.latest.outputs.sha }}
+      base: ${{ steps.latest.outputs.base }}
+      sync: ${{ steps.latest.outputs.sync }}
+      release: ${{ steps.latest.outputs.release }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: latest
+        name: Find the upstream tag and the fork's previous base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_READY: ${{ secrets.SIGN_KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
+        shell: bash
+        run: |
+          git fetch --quiet --no-tags "https://github.com/$UPSTREAM.git" '+refs/tags/*:refs/tags/upstream/*'
+          tag=$(git for-each-ref --sort=-creatordate --count=1 --format='%(refname:strip=3)' refs/tags/upstream/)
+          [[ "$tag" =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*$ ]] || { echo '::error::Missing or unsupported tag'; exit 1; }
+          sha=$(git rev-parse "refs/tags/upstream/$tag^{commit}")
+          previous=$(git describe --first-parent --tags --abbrev=0 --match 'upstream/*' "$GITHUB_SHA")
+          base=$(git rev-parse "refs/tags/$previous^{commit}")
+          echo "Fork base: $previous ($base); newest upstream tag: $tag ($sha)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if [[ "$base" != "$sha" ]]; then
+            git merge-base --is-ancestor "$base" "$sha" || { echo '::error::Upstream history diverged; refusing to rewrite main'; exit 1; }
+            echo 'sync=true' >> "$GITHUB_OUTPUT"
+          fi
+          release_status() {
+            curl -sS --retry 3 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+              "$GITHUB_API_URL/repos/$1/releases/tags/$tag"
+          }
+          case $(release_status "$GITHUB_REPOSITORY") in
+            200) echo 'Already published'; exit 0 ;;
+            404) ;;
+            *) echo '::error::Cannot check fork releases'; exit 1 ;;
+          esac
+          case $(release_status "$UPSTREAM") in
+            200) ;;
+            404) echo 'Waiting for upstream release notes'; exit 0 ;;
+            *) echo '::error::Cannot check upstream releases'; exit 1 ;;
+          esac
+          if [[ "$SIGNING_READY" != true ]]; then
+            echo '::warning::Configure SIGN_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD to publish releases'
+            exit 0
+          fi
+          echo 'release=true' >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.sync == 'true' || needs.check.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      UPSTREAM_SHA: ${{ needs.check.outputs.sha }}
+      BASE_SHA: ${{ needs.check.outputs.base }}
+    outputs:
+      source: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        name: Replay fork commits onto the upstream tag
+        run: |
+          bash .github/scripts/prepare-upstream.sh
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: zulu
+          java-version: '21'
+          cache: gradle
+      - uses: subosito/flutter-action@835556bdbcaad4a6dc140fd68af2662b10a53df4 # v2
+        with:
+          channel: stable
+          flutter-version-file: pubspec.yaml
+          cache: true
+      - name: Apply project Flutter patches
+        shell: pwsh
+        run: ./lib/scripts/patch.ps1 android
+      - name: Build release APK for arm64-v8a only
+        shell: bash
+        run: |
+          version=$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' pubspec.yaml)
+          [[ -n "$version" ]]
+          code=$((BASE_VERSION_CODE + GITHUB_RUN_NUMBER))
+          flutter build apk --release --target-platform android-arm64 --split-per-abi --no-pub \
+            --build-name="$version" --build-number="$code" \
+            --dart-define="pili.name=$version" --dart-define="pili.code=$code" \
+            --dart-define="pili.hash=$(git rev-parse HEAD)" --dart-define="pili.time=$(date +%s)"
+      - if: needs.check.outputs.release == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: android-arm64
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      UPSTREAM_SHA: ${{ needs.check.outputs.sha }}
+      BASE_SHA: ${{ needs.check.outputs.base }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - name: Verify the exact source without running upstream build scripts
+        env:
+          EXPECTED_SHA: ${{ needs.build.outputs.source }}
+        run: |
+          bash .github/scripts/prepare-upstream.sh
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Update main only if nobody has pushed during the build
+        if: needs.check.outputs.sync == 'true'
+        run: git push --force-with-lease="refs/heads/main:$GITHUB_SHA" origin HEAD:refs/heads/main
+      - if: needs.check.outputs.release == 'true'
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: android-arm64
+          path: ${{ runner.temp }}/apk
+      - name: Sign and verify the release APK
+        if: needs.check.outputs.release == 'true'
+        working-directory: ${{ runner.temp }}/apk
+        shell: bash
+        env:
+          SIGN_KEYSTORE_BASE64: ${{ secrets.SIGN_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          apk=app-arm64-v8a-release.apk
+          code=$((BASE_VERSION_CODE + GITHUB_RUN_NUMBER))
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          grep -Fq "package: name='com.example.pilinara' versionCode='$code'" badging.txt
+          grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" badging.txt
+          if grep -q '^application-debuggable' badging.txt; then exit 1; fi
+          output="PiliNara_android_${TAG}_${code}_arm64-v8a.apk"
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/signing.jks"' EXIT
+          printf '%s' "$SIGN_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.jks"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/signing.jks" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$output" "$apk"
+          "$tools/apksigner" verify --verbose "$output"
+          echo "APK=$PWD/$output" >> "$GITHUB_ENV"
+      - name: Publish with the upstream title, notes and prerelease flag
+        if: needs.check.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$UPSTREAM/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"
+          title=$(jq -r '.name // .tag_name' "$RUNNER_TEMP/release.json")
+          jq -j '.body // ""' "$RUNNER_TEMP/release.json" > "$RUNNER_TEMP/notes.md"
+          prerelease=$(jq -r '.prerelease' "$RUNNER_TEMP/release.json")
+          git push origin "HEAD:refs/tags/$TAG"
+          gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$title" --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$prerelease"
