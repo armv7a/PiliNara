@@ -15,6 +15,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:html/parser.dart' as html;
 import 'package:material_ui/material_ui.dart';
 
 abstract final class Update {
@@ -23,23 +24,9 @@ abstract final class Update {
     if (kDebugMode) return;
     SmartDialog.dismiss();
     try {
-      final res = await Request().get(
-        Api.latestApp,
-        options: Options(
-          headers: {'user-agent': BrowserUa.mob},
-          extra: {'account': const NoAccount()},
-        ),
-      );
-      if (res.data is Map || res.data.isEmpty) {
-        if (!isAuto) {
-          SmartDialog.showToast('检查更新失败，GitHub接口未返回数据，请检查网络');
-        }
-        return;
-      }
-      final bool includePreRelease = Pref.preReleaseUpdate;
-      final data = (res.data as List).firstWhere(
-        (e) => includePreRelease || e['prerelease'] != true,
-        orElse: () => null,
+      final data = await latestRelease(
+        Request(),
+        includePreRelease: Pref.preReleaseUpdate,
       );
       if (data == null) {
         if (!isAuto) {
@@ -47,19 +34,14 @@ abstract final class Update {
         }
         return;
       }
-      final int latest =
-          DateTime.parse(data['created_at']).millisecondsSinceEpoch ~/ 1000;
-      if (BuildConfig.buildTime >= latest) {
+      final bestAsset = Platform.isAndroid ? await _findBestAsset(data) : null;
+      if (isCurrentVersion(data, bestAsset?['name'])) {
         if (!isAuto) {
           SmartDialog.showToast('已是最新版本');
         }
       } else if (isAuto && Pref.skipVersion == data['tag_name']) {
         // 用户已选择跳过此版本，静默忽略
       } else {
-        Map<String, dynamic>? bestAsset;
-        if (Platform.isAndroid) {
-          bestAsset = await _findBestAsset(data);
-        }
         SmartDialog.show(
           animationType: SmartAnimationType.centerFade_otherSlide,
           builder: (context) {
@@ -85,10 +67,11 @@ abstract final class Update {
                       Text('${data['body']}'),
                       TextButton(
                         onPressed: () => PageUtils.launchURL(
-                          '${Constants.sourceCodeUrl}/commits/main',
+                          data['html_url'] ??
+                              '${Constants.sourceCodeUrl}/releases',
                         ),
                         child: Text(
-                          "点此查看完整更新(即commit)内容",
+                          "查看完整发布说明",
                           style: TextStyle(color: colorScheme.primary),
                         ),
                       ),
@@ -115,7 +98,7 @@ abstract final class Update {
                   onPressed: SmartDialog.dismiss,
                   child: Text(
                     '取消',
-                    style: TextStyle(color: colorScheme.outline), 
+                    style: TextStyle(color: colorScheme.outline),
                   ),
                 ),
                 if (Platform.isWindows) ...[
@@ -141,8 +124,80 @@ abstract final class Update {
         );
       }
     } catch (e) {
+      if (!isAuto) SmartDialog.showToast('检查更新失败，请检查网络后重试');
       if (kDebugMode) debugPrint('failed to check update: $e');
     }
+  }
+
+  static Future<Map?> latestRelease(
+    Request request, {
+    required bool includePreRelease,
+  }) async {
+    final options = Options(
+      headers: {'user-agent': BrowserUa.mob},
+      extra: {'account': const NoAccount()},
+    );
+    final res = await request.get(Api.latestApp, options: options);
+    if (res.data case final List releases) {
+      return releases.whereType<Map>().firstWhereOrNull(
+        (e) =>
+            e['draft'] != true &&
+            (includePreRelease || e['prerelease'] != true),
+      );
+    }
+
+    const base = '${Constants.sourceCodeUrl}/releases';
+    Future<String> getHtml(String url) async {
+      final response = await request.get<String>(
+        url,
+        options: options.copyWith(responseType: ResponseType.plain),
+      );
+      if (response.data case final String text) return text;
+      throw const FormatException('Missing GitHub release page');
+    }
+
+    const path = '/${Constants.repository}/releases';
+    const latest = 'a[href="$path/latest"]';
+    final page = html.parse(await getHtml(base));
+    final sections = page.querySelectorAll('section[data-release-anchor]');
+    if (sections.isEmpty) throw const FormatException('Missing releases');
+    final section = includePreRelease
+        ? sections.first
+        : sections.firstWhereOrNull((e) => e.querySelector(latest) != null);
+    if (section == null) return null;
+    final anchor = section.attributes['data-release-anchor']!;
+    final tag = RegExp(r'^release-([a-zA-Z0-9][a-zA-Z0-9._+-]*)$')
+        .firstMatch(anchor)?[1];
+    if (tag == null) throw const FormatException('Invalid release tag');
+
+    final fragment = html.parseFragment(
+      await getHtml('$base/expanded_assets/$tag'),
+    );
+    final prefix = '$path/download/$tag/';
+    final assets = fragment.querySelectorAll('a[href^="$prefix"]').map((link) {
+      final href = link.attributes['href']!;
+      return {
+        'name': Uri.decodeComponent(href.substring(prefix.length)),
+        'browser_download_url': 'https://github.com$href',
+      };
+    }).toList();
+    if (assets.isEmpty) throw const FormatException('Missing release assets');
+    final body = section.querySelector('[data-test-selector="body-content"]');
+    final date = section.querySelector('relative-time');
+    return {
+      'tag_name': tag,
+      'created_at': date?.attributes['datetime'],
+      'body': body?.text.trim() ?? '',
+      'html_url': '$base/tag/$tag',
+      'assets': assets,
+    };
+  }
+
+  static bool isCurrentVersion(Map release, String? assetName) {
+    final match = RegExp(r'_(\d+)_arm64-v8a\.apk$').firstMatch(assetName ?? '');
+    if (match != null) return BuildConfig.versionCode >= int.parse(match[1]!);
+    final created = DateTime.parse(release['created_at']);
+    return BuildConfig.buildTime >= created.millisecondsSinceEpoch ~/ 1000;
   }
 
   // 下载适用于当前系统的安装包
@@ -191,7 +246,9 @@ abstract final class Update {
       final List<String> abis = androidInfo.supportedAbis;
       for (final String abi in abis) {
         final asset = assets.firstWhereOrNull(
-          (e) => e['name'].toString().toLowerCase().contains(abi.toLowerCase()),
+          (e) =>
+              e['name'].toString().toLowerCase().endsWith('.apk') &&
+              e['name'].toString().toLowerCase().contains(abi.toLowerCase()),
         );
         if (asset != null) return asset;
       }
