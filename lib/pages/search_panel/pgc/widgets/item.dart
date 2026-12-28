@@ -28,7 +28,7 @@ class SearchPgcItem extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
-        onTap: () => PageUtils.viewPgc(seasonId: item.seasonId),
+        onTap: () => PageUtils.viewPgc(seasonId: item.seasonId, thai: item.isThai),
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
@@ -48,7 +48,12 @@ class SearchPgcItem extends StatelessWidget {
                     src: item.cover,
                   ),
                   PBadge(
-                    text: item.seasonTypeName,
+                    text: switch (item.sourceArea) {
+                      'hk' => '港区',
+                      'tw' => '台区',
+                      'th' => '泰区',
+                      _ => item.seasonTypeName,
+                    },
                     top: 6.0,
                     right: 6.0,
                     bottom: null,
@@ -76,32 +81,26 @@ class SearchPgcItem extends StatelessWidget {
                             )
                             .toList(),
                       ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 12),
-                    Text('评分:${item.mediaScore?['score']}', style: style),
-                    Text.rich(
+                    Text(
+                      '评分:${item.mediaScore?['score'] ?? '暂无'}',
                       style: style,
-                      TextSpan(
-                        children: [
-                          if (item.areas?.isNotEmpty == true)
-                            TextSpan(text: '${item.areas!}  ·  '),
-                          TextSpan(
-                            text: DateFormatUtils.dateFormat(item.pubtime),
-                          ),
-                        ],
-                      ),
                     ),
-                    Text.rich(
-                      style: style,
-                      TextSpan(
-                        children: [
-                          if (item.styles?.isNotEmpty == true)
-                            TextSpan(text: '${item.styles!}  ·  '),
-                          if (item.indexShow?.isNotEmpty == true)
-                            TextSpan(text: item.indexShow!),
-                        ],
+                    for (final fields in [
+                      [item.areas, DateFormatUtils.dateFormat(item.pubtime)],
+                      [item.styles, item.indexShow],
+                    ])
+                      Text(
+                        fields.nonNulls
+                            .where((s) => s.isNotEmpty)
+                            .join('  ·  '),
+                        style: style,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
                   ],
                 ),
               ),

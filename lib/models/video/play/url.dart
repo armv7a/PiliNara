@@ -54,6 +54,7 @@ class PlayUrlModel {
 
   int? lastPlayCid;
   String? curLanguage;
+  String? roamingArea;
   Language? language;
   List<SegmentItemModel>? clipInfoList;
 

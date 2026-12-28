@@ -18,6 +18,7 @@ import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/http/pgc_roaming.dart';
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/account_type.dart';
@@ -115,6 +116,8 @@ class VideoDetailController extends GetxController
   late final VideoType videoType;
   @override
   late final isUgc = videoType == VideoType.ugc;
+  PgcInfoModel? get _season => videoType == .pgc ? args['pgcItem'] : null;
+  bool get isThai => _season?.isThai == true;
   VideoType? _actualVideoType;
   late final ugcIntroCtr = Get.find<UgcIntroController>(tag: heroTag);
   late final pgcIntroCtr = Get.find<PgcIntroController>(tag: heroTag);
@@ -234,7 +237,7 @@ class VideoDetailController extends GetxController
   // 预设的解码格式
   late List<VideoDecodeFormatType> preferCodecs = Pref.preferCodecs;
 
-  bool get showReply => isFileSource
+  bool get showReply => isFileSource || isThai
       ? false
       : isUgc
       ? plPlayerController.showVideoReply
@@ -917,6 +920,10 @@ class VideoDetailController extends GetxController
 
   /// 发送弹幕
   Future<void> showShootDanmakuSheet() async {
+    if (isThai) {
+      SmartDialog.showToast('泰区不支持弹幕');
+      return;
+    }
     if (plPlayerController.dmState.contains(cid.value)) {
       SmartDialog.showToast('UP主已关闭弹幕');
       return;
@@ -1093,6 +1100,7 @@ class VideoDetailController extends GetxController
       bvid: bvid,
       cid: cid.value,
       autoplay: autoplay ?? _autoPlay.value,
+      recordHistory: !isThai,
       epid: isUgc ? null : epId,
       seasonId: isUgc ? null : seasonId,
       pgcType: isUgc ? null : pgcType,
@@ -1121,7 +1129,7 @@ class VideoDetailController extends GetxController
     if (plPlayerController.enableBlock) {
       initSkip();
     }
-    if (plPlayerController.showDmChart &&
+    if (!isThai && plPlayerController.showDmChart &&
         (dmTrend.value == null || (isFileSource && dmTrend.value is Error))) {
       unawaited(_getDmTrend());
     }
@@ -1166,6 +1174,18 @@ class VideoDetailController extends GetxController
   }
 
   Future<LoadingState<PlayUrlModel>> _getVideoUrl(int quality) {
+    if (isThai) {
+      final server = Pref.enablePgcRoaming ? Pref.pgcServers['th'] : null;
+      if (server == null) return Future.value(const Error('请先配置泰区解析服务器'));
+      return PgcRoaming.instance.play(
+        servers: {'th': server},
+        thai: true,
+        seasonId: seasonId,
+        epId: epId!,
+        cid: cid.value,
+        qn: quality,
+      );
+    }
     return VideoHttp.videoUrl(
       cid: cid.value,
       bvid: bvid,
@@ -1274,7 +1294,7 @@ class VideoDetailController extends GetxController
 
     if (!isCurrent()) return;
     final playInfoFuture = _getPlayInfo();
-    final trialFuture = Accounts.video == Accounts.main && Accounts.isMainVip
+    final trialFuture = isThai || (Accounts.video == Accounts.main && Accounts.isMainVip)
         ? null
         : PlayerGrpc.trialQuality(
             aid: aid,
@@ -1789,6 +1809,13 @@ class VideoDetailController extends GetxController
   }
 
   Future<LoadingState<PlayInfoData>> _getPlayInfo() {
+    if (isThai) {
+      return _playInfoFuture ??= PgcRoaming.instance.thaiPlayInfo(
+        server: Pref.enablePgcRoaming ? Pref.pgcServers['th'] : null,
+        epId: epId!,
+        embedded: _season?.thaiSubtitles[epId],
+      );
+    }
     final mid = Accounts.get(AccountType.heartbeat).mid;
     if (_playInfoMid != mid) _playInfoFuture = null;
     _playInfoMid = mid;
@@ -1810,8 +1837,25 @@ class VideoDetailController extends GetxController
         recordingMid == Accounts.get(AccountType.heartbeat).mid &&
         plPlayerController.isCurrentVideoSource(bvid: requestedBvid, cid: requestedCid);
     vttSubtitlesIndex.value = 0;
-    final res = await _getPlayInfo();
+    var res = await _getPlayInfo();
     if (!isCurrent()) return;
+    final season = _season;
+    final episodeId = epId;
+    final embedded = season?.thaiSubtitles[episodeId];
+    if (!isThai &&
+        episodeId != null &&
+        Pref.enablePgcRoaming &&
+        (data.roamingArea == 'th' ||
+            season?.useThaiSubtitles == true ||
+            embedded != null)) {
+      res = await PgcRoaming.instance.thaiPlayInfo(
+        server: Pref.pgcServers['th'],
+        epId: episodeId,
+        embedded: embedded,
+        original: res,
+      );
+      if (!isCurrent()) return;
+    }
     vttSubtitles.clear();
     // 副字幕不跨 P/视频保留;同时清掉 mpv 的 secondary-sid 选项,
     // 避免残留选项与下个视频 sub-add 产生的轨道 id 冲突
@@ -1867,7 +1911,7 @@ class VideoDetailController extends GetxController
 
       if (response.subtitle?.subtitles case final sub? when (sub.isNotEmpty)) {
         _setSubtitle(sub);
-      } else if (!Accounts.heartbeat.isLogin) {
+      } else if (!isThai && !Accounts.heartbeat.isLogin) {
         final res = await DmGrpc.dmView(aid, cid.value);
         if (!isCurrent()) return;
         if (res case Success(:final response)) {
@@ -1912,7 +1956,7 @@ class VideoDetailController extends GetxController
   }
 
   void makeHeartBeat() {
-    if (plPlayerController.enableHeart &&
+    if (!isThai && plPlayerController.enableHeart &&
         !plPlayerController.playerStatus.isCompleted &&
         playedTime != null) {
       try {
@@ -2110,7 +2154,7 @@ class VideoDetailController extends GetxController
   }
 
   Future<void> _getDmCount() async {
-    if (isFileSource) return;
+    if (isFileSource || isThai) return;
     final requestCid = cid.value;
     final elems = await _fetchAllDanmaku();
     if (elems == null || isClosed || cid.value != requestCid) return;

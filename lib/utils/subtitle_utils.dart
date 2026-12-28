@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data' show Uint8List;
 
 import 'package:PiliPlus/common/constants.dart';
@@ -7,7 +8,7 @@ import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:collection/collection.dart' show IterableExtension;
-import 'package:dio/dio.dart' show Options;
+import 'package:dio/dio.dart' show CancelToken, Options;
 
 enum SubtitleFormat implements EnumWithLabel {
   json('JSON'),
@@ -28,6 +29,37 @@ abstract final class SubtitleUtils {
       fileName.endsWith(PathUtils.subtitleExt);
 
   static const exts = [_json, 'vtt', 'srt', 'ass', _bcc, PathUtils.subtitleExt];
+
+  static bool isAss(String url) {
+    final path = Uri.tryParse(url)?.path.toLowerCase();
+    return path != null && (path.endsWith('.ass') || path.endsWith('.ssa'));
+  }
+
+  static List<Map<String, dynamic>> assBody(String source) {
+    final dialogue = RegExp(
+      r'^Dialogue:\s*[^,]*,(\d+):(\d+):(\d+\.\d+),(\d+):(\d+):(\d+\.\d+),(?:[^,]*,){6}(.*)$',
+    );
+    final tags = RegExp(r'\{\\[^}]*\}');
+    final rows = <Map<String, dynamic>>[];
+    for (final line in const LineSplitter().convert(source)) {
+      final m = dialogue.firstMatch(line);
+      if (m == null) continue;
+      double time(int i) =>
+          double.parse(m[i]!) * 3600 +
+          double.parse(m[i + 1]!) * 60 +
+          double.parse(m[i + 2]!);
+      final text = m[7]!
+          .replaceAll(tags, '')
+          .replaceAll(r'\N', '\n')
+          .replaceAll(r'\n', '\n')
+          .replaceAll(r'\h', ' ')
+          .trim();
+      if (text.isNotEmpty) {
+        rows.add({'from': time(1), 'to': time(4), 'content': text});
+      }
+    }
+    return rows;
+  }
 
   static String _vttTimecode(num seconds) {
     final h = (seconds ~/ 3600).toString().padLeft(2, '0');
@@ -72,9 +104,13 @@ abstract final class SubtitleUtils {
     return sb.toString();
   }
 
-  static Future<Uint8List?> getSubtitle(String url) async {
+  static Future<Uint8List?> _download(
+    String url, {
+    CancelToken? cancelToken,
+  }) async {
     final res = await Request.dio.get<Uint8List>(
       url.http2https,
+      cancelToken: cancelToken,
       options: Options(
         responseType: .bytes,
         headers: Constants.baseHeaders,
@@ -85,5 +121,18 @@ abstract final class SubtitleUtils {
     return Uint8List.fromList(
       Request.responseBytesDecoder(res.data!, res.headers.map),
     );
+  }
+
+  static Future<List?> getAssBody(String url, {CancelToken? cancelToken}) async {
+    final bytes = await _download(url, cancelToken: cancelToken);
+    if (bytes == null) return null;
+    final body = assBody(utf8.decode(bytes));
+    return body.isEmpty ? null : body;
+  }
+
+  static Future<Uint8List?> getSubtitle(String url) async {
+    if (!isAss(url)) return _download(url);
+    final body = await getAssBody(url);
+    return body == null ? null : utf8.encode(jsonEncode({'body': body}));
   }
 }

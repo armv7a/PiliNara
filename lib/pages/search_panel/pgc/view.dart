@@ -1,7 +1,7 @@
 import 'package:PiliPlus/common/skeleton/media_bangumi.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/models/search/result.dart';
-import 'package:PiliPlus/pages/search_panel/controller.dart';
+import 'package:PiliPlus/pages/search_panel/pgc/controller.dart';
 import 'package:PiliPlus/pages/search_panel/pgc/widgets/item.dart';
 import 'package:PiliPlus/pages/search_panel/view.dart';
 import 'package:PiliPlus/utils/grid.dart';
@@ -29,14 +29,13 @@ class _SearchPgcPanelState
           SearchPgcItemModel
         > {
   @override
-  late final SearchPanelController<SearchPgcData, SearchPgcItemModel>
-  controller;
+  late final SearchPgcController controller;
 
   @override
   void initState() {
     super.initState();
     controller = Get.put(
-      SearchPanelController<SearchPgcData, SearchPgcItemModel>(
+      SearchPgcController(
         keyword: widget.keyword,
         searchType: widget.searchType,
         tag: widget.tag,

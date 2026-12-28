@@ -1,7 +1,6 @@
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
-import 'package:PiliPlus/models/common/search/search_type.dart';
 import 'package:PiliPlus/pages/search/controller.dart';
 import 'package:PiliPlus/pages/search_panel/all/view.dart';
 import 'package:PiliPlus/pages/search_panel/article/view.dart';
@@ -36,10 +35,14 @@ class _SearchResultPageState extends State<SearchResultPage>
       tag: _tag,
     );
 
+    final tabs = _searchResultController.tabs;
+    final initial = tabs.indexWhere(
+      (item) => item.index == Get.arguments?['initIndex'],
+    );
     _tabController = TabController(
       vsync: this,
-      initialIndex: Get.arguments?['initIndex'] ?? 0,
-      length: SearchType.actives.length,
+      initialIndex: initial < 0 ? 0 : initial,
+      length: tabs.length,
     );
 
     if (_isFromSearch) {
@@ -53,7 +56,8 @@ class _SearchResultPageState extends State<SearchResultPage>
   }
 
   void listener() {
-    sSearchController?.initIndex = _tabController.index;
+    sSearchController?.initIndex =
+        _searchResultController.tabs[_tabController.index].index;
   }
 
   @override
@@ -67,6 +71,7 @@ class _SearchResultPageState extends State<SearchResultPage>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tabs = _searchResultController.tabs;
     return SimpleScaffold(
       appBar: AppBar(
         shape: Border(
@@ -106,7 +111,7 @@ class _SearchResultPageState extends State<SearchResultPage>
               splashFactory: NoSplash.splashFactory,
               padding: const EdgeInsets.only(top: 4, left: 8, right: 8),
               controller: _tabController,
-              tabs: SearchType.actives
+              tabs: tabs
                   .map(
                     (item) => Obx(
                       () {
@@ -142,10 +147,11 @@ class _SearchResultPageState extends State<SearchResultPage>
               tabAlignment: TabAlignment.start,
               onTap: (index) {
                 if (!_tabController.indexIsChanging) {
-                  if (_searchResultController.toTopIndex.value == index) {
+                  final typeIndex = tabs[index].index;
+                  if (_searchResultController.toTopIndex.value == typeIndex) {
                     _searchResultController.toTopIndex.refresh();
                   } else {
-                    _searchResultController.toTopIndex.value = index;
+                    _searchResultController.toTopIndex.value = typeIndex;
                   }
                 }
               },
@@ -153,7 +159,7 @@ class _SearchResultPageState extends State<SearchResultPage>
             Expanded(
               child: tabBarView(
                 controller: _tabController,
-                children: SearchType.actives
+                children: tabs
                     .map(
                       (item) => switch (item) {
                         .all => SearchAllPanel(
@@ -162,11 +168,6 @@ class _SearchResultPageState extends State<SearchResultPage>
                           keyword: _searchResultController.keyword,
                         ),
                         .video => SearchVideoPanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                        .media_bangumi || .media_ft => SearchPgcPanel(
                           tag: _tag,
                           searchType: item,
                           keyword: _searchResultController.keyword,
@@ -182,6 +183,11 @@ class _SearchResultPageState extends State<SearchResultPage>
                           keyword: _searchResultController.keyword,
                         ),
                         .article => SearchArticlePanel(
+                          tag: _tag,
+                          searchType: item,
+                          keyword: _searchResultController.keyword,
+                        ),
+                        _ => SearchPgcPanel(
                           tag: _tag,
                           searchType: item,
                           keyword: _searchResultController.keyword,

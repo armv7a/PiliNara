@@ -609,13 +609,18 @@ abstract final class PageUtils {
   static Future<void> viewPgc({
     Object? seasonId,
     int? epId,
+    bool thai = false,
     int? progress, // milliseconds
     bool off = false,
     bool viewLater = false,
   }) async {
     try {
       SmartDialog.showLoading(msg: '资源获取中');
-      final res = await SearchHttp.pgcInfo(seasonId: seasonId, epId: epId);
+      final res = await SearchHttp.pgcInfo(
+        seasonId: seasonId,
+        epId: epId,
+        thai: thai,
+      );
       SmartDialog.dismiss();
       if (res case Success(:final response)) {
         final (EpisodeItem? episode, int? sectionIndex) = response.findEpisode(

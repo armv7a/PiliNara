@@ -8,6 +8,7 @@ import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/http/pgc_roaming.dart';
 import 'package:PiliPlus/models/common/account_type.dart';
 import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/home/rcmd/result.dart';
@@ -330,6 +331,32 @@ abstract final class VideoHttp {
         queryParameters: params,
       );
 
+      if (videoType == .pgc && !fallback && Pref.enablePgcRoaming) {
+        final result = res.data['data'];
+        final supplement = result is Map ? result['supplement'] : null;
+        final sid = safeToInt(seasonId) ??
+            safeToInt(supplement?['ogv_season_info']?['season_id']);
+        final roaming = PgcRoaming.instance;
+        if (roaming.needsPlay(res.data, sid)) {
+          var ep = safeToInt(epid) ?? 0;
+          if (ep <= 0) {
+            ep = safeToInt(supplement?['ogv_episode_info']?['episode_id']) ?? 0;
+          }
+          final videoCid = cid > 0 || result is! Map
+              ? cid
+              : safeToInt(result['arc']?['cid']) ?? 0;
+          if (ep > 0 && videoCid > 0) {
+            return await roaming.play(
+              servers: Pref.pgcServers,
+              seasonId: sid,
+              epId: ep,
+              cid: videoCid,
+              qn: qn,
+            );
+          }
+        }
+      }
+
       if (res.data['code'] == 0) {
         late PlayUrlModel data;
         switch (videoType) {
@@ -366,9 +393,8 @@ abstract final class VideoHttp {
               final reason = result['not_playable_reason'];
               if (reason != null) {
                 return Error(_parseVideoErr(reason['code'], reason['message']));
-              } else {
-                return Error(result.toString());
               }
+              return const Error('暂时没有可用的播放地址，请稍后重试');
             }
 
           case .pgc:
@@ -1005,8 +1031,8 @@ abstract final class VideoHttp {
     String subtitleUrl, {
     SubtitleFormat format = .vtt,
   }) async {
-    final res = await Request().get(subtitleUrl.http2https);
-    if (res.data?['body'] case List list) {
+    final list = await fetchSubtitleBody(subtitleUrl);
+    if (list != null) {
       switch (format) {
         case .json:
           throw UnimplementedError();
@@ -1028,6 +1054,9 @@ abstract final class VideoHttp {
     String subtitleUrl, {
     CancelToken? cancelToken,
   }) async {
+    if (SubtitleUtils.isAss(subtitleUrl)) {
+      return SubtitleUtils.getAssBody(subtitleUrl, cancelToken: cancelToken);
+    }
     final res = await Request().get(
       subtitleUrl.http2https,
       cancelToken: cancelToken,

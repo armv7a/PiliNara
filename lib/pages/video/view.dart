@@ -2158,7 +2158,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                   canAdjustPageRatio: () => _canAdjustPageRatio,
                   onAdjustPageRatio: _showPageRatio,
                 ),
-                danmuWidget: isPipMode && pipNoDanmaku
+                danmuWidget: videoDetailController.isThai || (isPipMode && pipNoDanmaku)
                     ? null
                     : Obx(
                         () => PlDanmaku(
@@ -3249,7 +3249,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       videoPlayerBuilder: (isNative, w, h) => PipMiniVideoContent(
         plPlayerController: plPlayerController!,
         transition: PipOverlayService.transition,
-        danmuWidget: pipNoDanmaku
+        danmuWidget: videoDetailController.isThai || pipNoDanmaku
             ? null
             : Obx(
                 () => PlDanmaku(

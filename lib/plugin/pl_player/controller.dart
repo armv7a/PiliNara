@@ -601,6 +601,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       : Pref.defaultVideoQa;
   late int cacheAudioQa = Pref.defaultAudioQa;
   bool enableHeart = true;
+  bool _recordHistory = true;
   late final String? hwdec = Pref.enableHA ? Pref.hardwareDecoding : null;
 
   late final progressType = Pref.btmProgressBehavior;
@@ -1049,6 +1050,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   Future<void> setDataSource(
     DataSource dataSource, {
     bool isLive = false,
+    bool recordHistory = true,
     bool autoplay = true,
     // 初始化播放位置
     Duration? seekTo,
@@ -1125,6 +1127,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       // 初始化全屏方向
       _isVertical = isVertical ?? false;
       _aid = aid;
+      _recordHistory = recordHistory;
       _bvid = bvid;
       this.cid = cid;
       this.roomId = roomId;
@@ -2337,6 +2340,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (resume?.pendingTarget != null) {
       return null;
     }
+    if (!_recordHistory && bvid == null && cid == null) return null;
     if (!isManual && dataStatus.value != DataStatus.loaded) {
       return null;
     }

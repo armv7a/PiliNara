@@ -1,4 +1,4 @@
-import 'dart:async' show StreamSubscription, Timer;
+import 'dart:async' show StreamSubscription;
 
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/search.dart';
@@ -314,21 +314,14 @@ class SearchPanelController<R extends SearchNumData<T>, T>
 
   @override
   bool customHandleResponse(bool isRefresh, Success<R> response) {
+    if (response.response case SearchPgcData(:final pages?)) {
+      isEnd = page >= pages;
+    }
     if (isRefresh) {
       searchResultController?.count[searchType.index] =
           response.response.numResults ?? 0;
     }
     return false;
-  }
-
-  String? gaiaVtoken;
-
-  Timer? _timer;
-  void _stopTimer() {
-    if (_timer != null) {
-      _timer!.cancel();
-      _timer = null;
-    }
   }
 
   @override
@@ -344,21 +337,7 @@ class SearchPanelController<R extends SearchNumData<T>, T>
     categoryId: articleZoneType?.value.categoryId,
     pubBegin: pubBegin,
     pubEnd: pubEnd,
-    gaiaVtoken: gaiaVtoken,
-    onSuccess: _onSuccess,
   );
-
-  void _onSuccess(String gaiaVtoken) {
-    this.gaiaVtoken = gaiaVtoken;
-    SmartDialog.showLoading(onDismiss: _stopTimer);
-    _timer = Timer(const Duration(milliseconds: 500), _onRequery);
-  }
-
-  void _onRequery() {
-    _stopTimer();
-    SmartDialog.dismiss(status: .loading);
-    if (!isClosed) queryData(page == 1);
-  }
 
   @override
   Future<void> onReload() {
@@ -381,11 +360,5 @@ class SearchPanelController<R extends SearchNumData<T>, T>
     } else {
       return super.onLoadMore();
     }
-  }
-
-  @override
-  void onClose() {
-    _stopTimer();
-    super.onClose();
   }
 }

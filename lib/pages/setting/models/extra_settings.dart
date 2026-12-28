@@ -73,6 +73,17 @@ List<SettingsModel> get extraSettings => [
       onTap: (context) => Get.toNamed('/sponsorBlock'),
     ),
   ),
+  SplitModel(
+    normalModel: const NormalModel.split(
+      title: '解除番剧区域限制',
+      subtitle: '点击配置解析服务器',
+      leading: Icon(Icons.public),
+    ),
+    switchModel: SwitchModel.split(
+      setKey: SettingBoxKey.enablePgcRoaming,
+      onTap: (context) => Get.toNamed('/pgcRoaming'),
+    ),
+  ),
   PopupModel<SkipType>(
     title: '番剧片头/片尾跳过类型',
     leading: const Icon(MdiIcons.debugStepOver),

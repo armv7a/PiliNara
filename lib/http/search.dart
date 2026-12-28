@@ -2,6 +2,7 @@ import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/http/pgc_roaming.dart';
 import 'package:PiliPlus/models/common/search/search_type.dart';
 import 'package:PiliPlus/models/search/result.dart';
 import 'package:PiliPlus/models/search/suggest.dart';
@@ -11,14 +12,13 @@ import 'package:PiliPlus/models_new/pgc/pgc_info_model/result.dart';
 import 'package:PiliPlus/models_new/search/search_rcmd/data.dart';
 import 'package:PiliPlus/models_new/search/search_trending/data.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/wbi_sign.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
-import 'package:material_ui/material_ui.dart';
 
 abstract final class SearchHttp {
-  // 获取搜索建议
   @pragma('vm:notify-debugger-on-exception')
   static Future<LoadingState<SearchSuggestModel>> searchSuggest({
     required String term,
@@ -43,12 +43,11 @@ abstract final class SearchHttp {
     return const Error(null);
   }
 
-  // 分类搜索
   @pragma('vm:notify-debugger-on-exception')
   static Future<LoadingState<R>> searchByType<R extends SearchNumData>({
     required SearchType searchType,
     required String keyword,
-    required page,
+    required int page,
     String? order,
     int? duration,
     int? tids,
@@ -57,8 +56,6 @@ abstract final class SearchHttp {
     int? categoryId,
     int? pubBegin,
     int? pubEnd,
-    String? gaiaVtoken,
-    required ValueChanged<String> onSuccess,
   }) async {
     final params = await WbiSign.makSign({
       'search_type': searchType.name,
@@ -72,17 +69,15 @@ abstract final class SearchHttp {
       'category_id': ?categoryId,
       'pubtime_begin_s': ?pubBegin,
       'pubtime_end_s': ?pubEnd,
-      'page_size': 20,
+      'page_size': SearchNumData.pageSize,
       'platform': 'pc',
       'web_location': 1430654,
-      'gaia_vtoken': ?gaiaVtoken,
     });
     final res = await Request().get(
       searchType.api,
       queryParameters: params,
       options: Options(
         headers: {
-          if (gaiaVtoken != null) 'cookie': 'x-bili-gaia-vtoken=$gaiaVtoken',
           'origin': 'https://search.bilibili.com',
           'referer':
               'https://search.bilibili.com/${searchType.name}?keyword=${Uri.encodeFull(keyword)}',
@@ -94,20 +89,16 @@ abstract final class SearchHttp {
     if (resData is Map) {
       if (resData['code'] == 0) {
         final Map<String, dynamic> dataData = resData['data'];
-        final vVoucher = dataData['v_voucher'];
-        if (vVoucher != null) {
-          // RequestUtils.validate(vVoucher, onSuccess);
-          return const Error('触发风控');
-        }
+        if (dataData['v_voucher'] != null) return const Error('触发风控');
         try {
           return Success(
             switch (searchType) {
               .all => SearchVideoData.fromSearchAll(dataData),
               .video => SearchVideoData.fromJson(dataData),
-              .media_bangumi || .media_ft => SearchPgcData.fromJson(dataData),
               .live_room => SearchLiveData.fromJson(dataData),
               .bili_user => SearchUserData.fromJson(dataData),
               .article => SearchArticleData.fromJson(dataData),
+              _ => SearchPgcData.fromJson(dataData),
             } as R,
           );
         } catch (e, s) {
@@ -153,7 +144,16 @@ abstract final class SearchHttp {
   static Future<LoadingState<PgcInfoModel>> pgcInfo({
     dynamic seasonId,
     dynamic epId,
+    bool thai = false,
   }) async {
+    if (thai) {
+      if (!Pref.enablePgcRoaming) return const Error('请先开启解除番剧区域限制');
+      return PgcRoaming.instance.thaiSeason(
+        server: Pref.pgcServers['th'],
+        seasonId: seasonId,
+        epId: epId,
+      );
+    }
     final res = await Request().get(
       Api.pgcInfo,
       queryParameters: {
@@ -161,6 +161,15 @@ abstract final class SearchHttp {
         'ep_id': ?epId,
       },
     );
+    if (Pref.enablePgcRoaming && PgcRoaming.instance.needsSeason(res.data)) {
+      final info = await PgcRoaming.instance.season(
+        original: res.data['code'] == 0 ? res.data['result'] : null,
+        seasonId: seasonId,
+        epId: epId,
+        servers: Pref.pgcServers,
+      );
+      if (info != null) return Success(info);
+    }
     if (res.data['code'] == 0) {
       return Success(PgcInfoModel.fromJson(res.data['result']));
     } else {
@@ -185,20 +194,6 @@ abstract final class SearchHttp {
       return Error(res.data['message']);
     }
   }
-
-  // static Future<LoadingState> episodeInfo({dynamic epId}) async {
-  //   final res = await Request().get(
-  //     Api.episodeInfo,
-  //     queryParameters: {
-  //       'ep_id': ?epId,
-  //     },
-  //   );
-  //   if (res.data['code'] == 0) {
-  //     return Success(res.data['data']);
-  //   } else {
-  //     return Error(res.data['message']);
-  //   }
-  // }
 
   static Future<LoadingState<SearchTrendingData>> searchTrending({
     int limit = 30,

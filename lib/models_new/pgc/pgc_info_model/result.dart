@@ -10,6 +10,7 @@ import 'package:PiliPlus/models_new/pgc/pgc_info_model/section.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/stat.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/up_info.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/user_status.dart';
+import 'package:PiliPlus/models_new/video/video_play_info/subtitle_info.dart';
 import 'package:collection/collection.dart';
 
 class PgcInfoModel {
@@ -34,6 +35,9 @@ class PgcInfoModel {
   List<Cooperator>? cooperators;
   Brief? brief;
   List<Season>? seasons;
+  Map<int, SubtitleInfo> thaiSubtitles = const {};
+  bool isThai = false;
+  bool useThaiSubtitles = false;
 
   bool get hasSeasons => seasons != null && seasons!.length > 1;
 
@@ -46,32 +50,21 @@ class PgcInfoModel {
   (EpisodeItem? episode, int? sectionIndex) findEpisode([int? epId]) {
     epId ??= userStatus?.progress?.lastEpId;
 
-    if (epId == null) {
-      var episode = episodes?.firstOrNull;
+    final groups = sections ?? const <Section>[];
+    if (epId != null) {
+      final episode = episodes?.firstWhereOrNull((e) => e.epId == epId);
       if (episode != null) return (episode, null);
-      episode = sections?.firstOrNull?.episodes?.firstOrNull;
-      return (episode, 0);
-    }
-
-    if (episodes != null && episodes!.isNotEmpty) {
-      final episode = episodes!.firstWhereOrNull((e) => e.epId == epId);
-      if (episode != null) return (episode, null);
-    }
-
-    if (sections != null && sections!.isNotEmpty) {
-      for (final (index, section) in sections!.indexed) {
-        for (final episode in section.episodes!) {
-          if (episode.epId == epId) {
-            return (episode, index);
-          }
-        }
+      for (final (index, group) in groups.indexed) {
+        final match = group.episodes?.firstWhereOrNull((e) => e.epId == epId);
+        if (match != null) return (match, index);
       }
     }
 
-    var episode = episodes?.firstOrNull;
-    if (episode != null) return (episode, null);
-    episode = sections?.firstOrNull?.episodes?.firstOrNull;
-    if (episode != null) return (episode, 0);
+    if (hasEpisodes) return (episodes!.first, null);
+    for (final (index, group) in groups.indexed) {
+      final first = group.episodes?.firstOrNull;
+      if (first != null) return (first, index);
+    }
     return const (null, null);
   }
 
@@ -145,5 +138,5 @@ class PgcInfoModel {
     seasons: (json['seasons'] as List<dynamic>?)
         ?.map((e) => Season.fromJson(e as Map<String, dynamic>))
         .toList(),
-  );
+  )..useThaiSubtitles = json['rights']?['watch_platform']?.toString() == '1';
 }

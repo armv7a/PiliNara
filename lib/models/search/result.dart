@@ -12,6 +12,8 @@ import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 abstract class SearchNumData<T> {
+  static const pageSize = 20;
+
   SearchNumData({
     this.numResults,
     this.list,
@@ -403,12 +405,21 @@ class SearchLiveItemModel {
 }
 
 class SearchPgcData extends SearchNumData<SearchPgcItemModel> {
+  int? pages;
+
+  int lastPage(int page) {
+    final length = list?.length ?? 0;
+    return pages ?? (length < SearchNumData.pageSize ? page : page + 1);
+  }
+
   SearchPgcData({
     super.numResults,
     super.list,
+    this.pages,
   });
 
   SearchPgcData.fromJson(Map<String, dynamic> json) {
+    pages = safeToInt(json['numPages']);
     numResults = (json['numResults'] as num?)?.toInt();
     list = (json['result'] as List?)
         ?.map<SearchPgcItemModel>((e) => SearchPgcItemModel.fromJson(e))
@@ -418,6 +429,7 @@ class SearchPgcData extends SearchNumData<SearchPgcItemModel> {
 
 class SearchPgcItemModel {
   SearchPgcItemModel({
+    this.sourceArea,
     this.type,
     this.mediaId,
     required this.title,
@@ -445,6 +457,8 @@ class SearchPgcItemModel {
     this.indexShow,
   });
 
+  String? sourceArea;
+  bool get isThai => sourceArea == 'th';
   String? type;
   int? mediaId;
   late List<({bool isEm, String text})> title;

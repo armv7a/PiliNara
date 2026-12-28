@@ -88,7 +88,8 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
           ),
           const SizedBox(height: 6),
           // 点赞收藏转发 布局样式2
-          if (introController.isPgc) actionGrid(item.stat!, introController),
+          if (introController.isPgc && !item.isThai)
+            actionGrid(item.stat!, introController),
           if (isPortrait ||
               !videoDetailCtr.plPlayerController.horizontalSeasonPanel) ...[
             // seasons
@@ -273,7 +274,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          subBtn(),
+          if (!item.isThai) subBtn(),
         ],
       );
       List<Widget> desc() => [

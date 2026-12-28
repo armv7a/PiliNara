@@ -599,6 +599,39 @@ abstract final class Pref {
   static Future<void> setRcmdLoadLimit(int value) =>
       _setting.put(SettingBoxKey.rcmdLoadLimit, value > 0 ? value : 0);
 
+  static bool get enablePgcRoaming =>
+      _setting.get(SettingBoxKey.enablePgcRoaming, defaultValue: false);
+
+  static Map<String, String> get pgcServers {
+    final value = _setting.get(SettingBoxKey.pgcServers);
+    return value is Map ? value.cast<String, String>() : const {};
+  }
+
+  static bool isPgcServerTrusted(
+    String area,
+    String origin,
+    int mid,
+    int videoMid,
+  ) {
+    final trusted = _localCache.get('${LocalCacheKey.pgcAuthorization}.$area');
+    return trusted == 'main@$origin' ||
+        trusted == '$mid@$origin' ||
+        (trusted == origin && mid == videoMid);
+  }
+
+  static Future<void> savePgcServer(String area, String origin) async {
+    final servers = {...pgcServers};
+    final key = '${LocalCacheKey.pgcAuthorization}.$area';
+    if (origin.isEmpty) {
+      servers.remove(area);
+      await _localCache.delete(key);
+    } else {
+      servers[area] = origin;
+      await _localCache.put(key, 'main@$origin');
+    }
+    await _setting.put(SettingBoxKey.pgcServers, servers);
+  }
+
   static String get systemProxyHost =>
       _setting.get(SettingBoxKey.systemProxyHost, defaultValue: '');
 

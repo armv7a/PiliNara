@@ -98,13 +98,18 @@ class PgcIntroController extends CommonIntroController {
   }
 
   void _onGetPgcInfo() {
-    if (isPgc) {
+    if (isPgc && !pgcItem.isThai) {
       if (isLogin) {
         queryIsFollowed();
         queryPgcLikeCoinFav();
       }
       queryVideoTags();
     }
+  }
+
+  @override
+  void startTimer() {
+    if (!pgcItem.isThai) super.startTimer();
   }
 
   @override
@@ -339,12 +344,12 @@ class PgcIntroController extends CommonIntroController {
         } catch (_) {}
       }
 
-      if (isPgc && isLogin) {
+      if (isPgc && !pgcItem.isThai && isLogin) {
         queryPgcLikeCoinFav();
       }
 
       hasLater.value = videoDetailCtr.sourceType == SourceType.watchLater;
-      queryOnlineTotal();
+      if (!pgcItem.isThai) queryOnlineTotal();
       queryVideoIntro(episode as EpisodeItem);
       return true;
     } catch (e) {
@@ -552,13 +557,19 @@ class PgcIntroController extends CommonIntroController {
     _changingSeason = true;
     SmartDialog.showLoading();
     try {
-      final res = await SearchHttp.pgcInfo(seasonId: seasonId, epId: epId);
+      final res = await SearchHttp.pgcInfo(
+        seasonId: seasonId,
+        epId: pgcItem.isThai ? null : epId,
+        thai: pgcItem.isThai,
+      );
       if (res case Success(:final response)) {
         final (EpisodeItem? episode, int? sectionIndex) = response
             .findEpisode();
         if (episode != null) {
           pgcItem = response;
           this.seasonId = seasonId;
+          videoDetailCtr.seasonId = seasonId;
+          videoDetailCtr.args['pgcItem'] = response;
           this.seasonIndex = seasonIndex;
           this.sectionIndex = sectionIndex ?? 0;
           onChangeEpisode(

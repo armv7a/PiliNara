@@ -101,6 +101,8 @@ abstract final class SettingBoxKey {
       enableWordRe = 'enableWordRe',
       enableSearchWord = 'enableSearchWord',
       enableSystemProxy = 'enableSystemProxy',
+      enablePgcRoaming = 'enablePgcRoaming',
+      pgcServers = 'pgcServers',
       enableAi = 'enableAi',
       disableLikeMsg = 'disableLikeMsg',
       defaultHomePage = 'defaultHomePage',
@@ -384,6 +386,8 @@ abstract final class LocalCacheKey {
       cdnNodeList = 'cdnNodeList',
       cdnNodeListTime = 'cdnNodeListTime',
       cdnNodeRegion = 'cdnNodeRegion',
+      pgcAuthorization = 'pgcAuthorization',
+      pgcRoute = 'pgcRoute',
       sponsorBlockServerList = 'sponsorBlockServerList',
       sponsorBlockServerListTime = 'sponsorBlockServerListTime';
 }
